@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+
+	httptransport "github.com/go-openapi/runtime/client"
 	"github.com/openziti/zrok/agent/agentGrpc"
 	"github.com/openziti/zrok/agent/proctree"
 	"github.com/openziti/zrok/cmd/zrok/subordinate"
 	"github.com/openziti/zrok/environment"
+	"github.com/openziti/zrok/rest_client_zrok/metadata"
 	"github.com/sirupsen/logrus"
-	"os"
 )
 
 func (a *Agent) ShareReserved(req *ShareReservedRequest) (*ShareReservedResponse, error) {
@@ -20,6 +23,21 @@ func (a *Agent) ShareReserved(req *ShareReservedRequest) (*ShareReservedResponse
 
 	if !root.IsEnabled() {
 		return nil, errors.New("unable to load environment; did you 'zrok enable'?")
+	}
+
+	// Get share details from controller to validate
+	zrok, err := root.Client()
+	if err != nil {
+		return nil, fmt.Errorf("error getting zrok client: %v", err)
+	}
+	auth := httptransport.APIKeyAuth("X-TOKEN", "header", root.Environment().AccountToken)
+
+	// Get share details (external validation happens in controller)
+	detailReq := metadata.NewGetShareDetailParams()
+	detailReq.ShareToken = req.Token
+	_, err = zrok.Metadata.GetShareDetail(detailReq, auth)
+	if err != nil {
+		return nil, fmt.Errorf("unable to retrieve reserved share: %v", err)
 	}
 
 	shrCmd := []string{os.Args[0], "share", "reserved", "--subordinate"}

@@ -1,0 +1,47 @@
+# Example zrok controller configuration with external validation
+v: 4
+admin:
+  secrets:
+    - your-admin-secret-here
+
+endpoint:
+  host: 0.0.0.0
+  port: 18080
+
+invites:
+  invites_open: true
+  token_strategy: store
+
+# External validation for share requests
+external_validation:
+  enabled: true
+  url: "http://your-validation-server.com/validate-share"
+  timeout: 10s
+  headers:
+    Authorization: "Bearer your-api-key"
+    X-Custom-Header: "custom-value"
+
+# Limits (optional)
+limits:
+  environments:     1
+  shares:           1
+  reserved_shares:  1
+  unique_names:     0
+  share_frontends:  1
+  bandwidth:
+    period:         1h
+    warning:
+      total:        52428800   # 50MB
+    limit:
+      total:        104857600  # 100MB
+  enforcing:        true
+  cycle:            5m
+
+store:
+  path: /var/lib/zrok-controller/sqlite3.db
+  type: sqlite3
+
+ziti:
+  api_endpoint: https://ziti.ext.s1.today:80/edge/management/v1
+  username: admin
+  password: ...

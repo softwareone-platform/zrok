@@ -51,7 +51,7 @@ func (h *shareHandler) Handle(params share.ShareParams, principal *rest_model_zr
 
 	shareMode := sdk.ShareMode(params.Body.ShareMode)
 	backendMode := sdk.BackendMode(params.Body.BackendMode)
-	if err := h.checkLimits(envId, principal, params.Body.Reserved, params.Body.UniqueName != "", shareMode, backendMode, trx); err != nil {
+	if err := h.checkLimits(envId, principal, params.Body.Reserved, params.Body.UniqueName != "", shareMode, backendMode, params.Body.BackendProxyEndpoint, trx); err != nil {
 		logrus.Errorf("limits error: %v", err)
 		return share.NewShareUnauthorized()
 	}
@@ -213,7 +213,7 @@ func (h *shareHandler) Handle(params share.ShareParams, principal *rest_model_zr
 	})
 }
 
-func (h *shareHandler) checkLimits(envId int, principal *rest_model_zrok.Principal, reserved, uniqueName bool, shareMode sdk.ShareMode, backendMode sdk.BackendMode, trx *sqlx.Tx) error {
+func (h *shareHandler) checkLimits(envId int, principal *rest_model_zrok.Principal, reserved, uniqueName bool, shareMode sdk.ShareMode, backendMode sdk.BackendMode, target string, trx *sqlx.Tx) error {
 	if !principal.Limitless {
 		if limitsAgent != nil {
 			ok, err := limitsAgent.CanCreateShare(int(principal.ID), envId, reserved, uniqueName, shareMode, backendMode, trx)
@@ -225,5 +225,18 @@ func (h *shareHandler) checkLimits(envId int, principal *rest_model_zrok.Princip
 			}
 		}
 	}
+
+	// External validation via HTTP call
+	if cfg.ExternalValidation != nil {
+		uniqueNameStr := ""
+		if uniqueName {
+			uniqueNameStr = "true" // or pass actual name if available
+		}
+
+		if err := validateShareWithExternalService(cfg.ExternalValidation, principal, shareMode, backendMode, reserved, uniqueNameStr, target, ""); err != nil {
+			return errors.Wrapf(err, "external validation failed for '%v'", principal.Email)
+		}
+	}
+
 	return nil
 }

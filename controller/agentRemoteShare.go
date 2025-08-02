@@ -2,11 +2,15 @@ package controller
 
 import (
 	"context"
+
 	"github.com/go-openapi/runtime/middleware"
+	"github.com/jmoiron/sqlx"
 	"github.com/openziti/zrok/agent/agentGrpc"
 	"github.com/openziti/zrok/controller/agentController"
 	"github.com/openziti/zrok/rest_model_zrok"
 	"github.com/openziti/zrok/rest_server_zrok/operations/agent"
+	"github.com/openziti/zrok/sdk/golang/sdk"
+	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
 )
 
@@ -35,6 +39,19 @@ func (h *agentRemoteShareHandler) Handle(params agent.RemoteShareParams, princip
 		logrus.Errorf("error finding agent enrollment for environment '%v' (%v): %v", params.Body.EnvZID, principal.Email, err)
 		return agent.NewRemoteShareBadGateway()
 	}
+	// Check limits and external validation for public and private shares only
+	// Reserved shares are handled separately
+	if params.Body.ShareMode != "reserved" {
+		shareMode := sdk.ShareMode(params.Body.ShareMode)
+		backendMode := sdk.BackendMode(params.Body.BackendMode)
+		reserved := params.Body.ShareMode == "reserved"
+		uniqueName := false // Reserved shares don't have unique names in this context
+		if err := h.checkLimits(env.Id, principal, reserved, uniqueName, shareMode, backendMode, params.Body.Target, trx); err != nil {
+			logrus.Errorf("limits error: %v", err)
+			return agent.NewRemoteShareUnauthorized()
+		}
+	}
+
 	_ = trx.Rollback() // ...or will block share trx on sqlite
 
 	acli, aconn, err := agentController.NewAgentClient(ae.Token, cfg.AgentController)
@@ -64,6 +81,18 @@ func (h *agentRemoteShareHandler) Handle(params agent.RemoteShareParams, princip
 		out.Token = token
 
 	case "reserved":
+		// Perform external validation for reserved share activation
+		if cfg.ExternalValidation != nil {
+			shareMode := sdk.ShareMode("reserved")
+			backendMode := sdk.BackendMode(params.Body.BackendMode)
+			reserved := true
+
+			if err := validateShareWithExternalService(cfg.ExternalValidation, principal, shareMode, backendMode, reserved, "", params.Body.Target, params.Body.Token); err != nil {
+				logrus.Errorf("external validation failed for reserved share '%v' (%v): %v", params.Body.Token, principal.Email, err)
+				return agent.NewRemoteShareUnauthorized()
+			}
+		}
+
 		token, err := h.reservedShare(params, acli)
 		if err != nil {
 			logrus.Errorf("error creating reserved remote agent share for '%v' (%v): %v", params.Body.EnvZID, principal.Email, err)
@@ -122,4 +151,32 @@ func (h *agentRemoteShareHandler) reservedShare(params agent.RemoteShareParams, 
 		return "", err
 	}
 	return resp.Token, nil
+}
+
+func (h *agentRemoteShareHandler) checkLimits(envId int, principal *rest_model_zrok.Principal, reserved, uniqueName bool, shareMode sdk.ShareMode, backendMode sdk.BackendMode, target string, trx *sqlx.Tx) error {
+	if !principal.Limitless {
+		if limitsAgent != nil {
+			ok, err := limitsAgent.CanCreateShare(int(principal.ID), envId, reserved, uniqueName, shareMode, backendMode, trx)
+			if err != nil {
+				return errors.Wrapf(err, "error checking share limits for '%v'", principal.Email)
+			}
+			if !ok {
+				return errors.Errorf("share limit check failed for '%v'", principal.Email)
+			}
+		}
+	}
+
+	// External validation via HTTP call
+	if cfg.ExternalValidation != nil {
+		uniqueNameStr := ""
+		if uniqueName {
+			uniqueNameStr = "true" // or pass actual name if available
+		}
+
+		if err := validateShareWithExternalService(cfg.ExternalValidation, principal, shareMode, backendMode, reserved, uniqueNameStr, target, ""); err != nil {
+			return errors.Wrapf(err, "external validation failed for '%v'", principal.Email)
+		}
+	}
+
+	return nil
 }

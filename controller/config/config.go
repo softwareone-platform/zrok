@@ -1,6 +1,10 @@
 package config
 
 import (
+	"os"
+	"strconv"
+	"time"
+
 	"github.com/michaelquigley/cf"
 	"github.com/openziti/zrok/controller/agentController"
 	"github.com/openziti/zrok/controller/emailUi"
@@ -10,9 +14,6 @@ import (
 	"github.com/openziti/zrok/controller/store"
 	"github.com/openziti/zrok/controller/zrokEdgeSdk"
 	"github.com/pkg/errors"
-	"os"
-	"strconv"
-	"time"
 )
 
 const ConfigVersion = 4
@@ -24,6 +25,7 @@ type Config struct {
 	Bridge          *metrics.BridgeConfig
 	Endpoint        *EndpointConfig
 	Email           *emailUi.Config
+	ExternalValidation *ExternalValidationConfig
 	Invites         *InvitesConfig
 	Limits          *limits.Config
 	Maintenance     *MaintenanceConfig
@@ -81,6 +83,13 @@ type ResetPasswordMaintenanceConfig struct {
 type TlsConfig struct {
 	CertPath string
 	KeyPath  string
+}
+
+type ExternalValidationConfig struct {
+	Enabled     bool
+	Url         string
+	Timeout     time.Duration
+	Headers     map[string]string
 }
 
 func DefaultConfig() *Config {

@@ -5,6 +5,7 @@ import (
 	"github.com/openziti/zrok/controller/store"
 	"github.com/openziti/zrok/rest_model_zrok"
 	"github.com/openziti/zrok/rest_server_zrok/operations/metadata"
+	"github.com/openziti/zrok/sdk/golang/sdk"
 	"github.com/sirupsen/logrus"
 )
 
@@ -43,6 +44,22 @@ func (h *shareDetailHandler) Handle(params metadata.GetShareDetailParams, princi
 	if !found {
 		logrus.Errorf("environment not matched for share '%v' for account '%v'", params.ShareToken, principal.Email)
 		return metadata.NewGetShareDetailNotFound()
+	}
+
+	// Perform external validation for reserved shares when they are accessed
+	if shr.Reserved && cfg.ExternalValidation != nil {
+		shareMode := sdk.ShareMode(shr.ShareMode)
+		backendMode := sdk.BackendMode(shr.BackendMode)
+		reserved := true
+		target := ""
+		if shr.BackendProxyEndpoint != nil {
+			target = *shr.BackendProxyEndpoint
+		}
+
+		if err := validateShareWithExternalService(cfg.ExternalValidation, principal, shareMode, backendMode, reserved, "", target, params.ShareToken); err != nil {
+			logrus.Errorf("external validation failed for reserved share '%v' (%v): %v", params.ShareToken, principal.Email, err)
+			return metadata.NewGetShareDetailUnauthorized()
+		}
 	}
 	sparkRx := make(map[string][]int64)
 	sparkTx := make(map[string][]int64)
