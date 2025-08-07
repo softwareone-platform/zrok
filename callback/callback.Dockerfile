@@ -2,8 +2,8 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Install Flask
-RUN pip install flask
+# Install Flask and curl for healthcheck
+RUN pip install flask && apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
 
 # Copy validation server
 COPY example-validation-server.py .
